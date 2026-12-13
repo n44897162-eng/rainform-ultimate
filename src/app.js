@@ -1315,7 +1315,9 @@
     state.elapsed += dt;
     U.uTime.value = state.elapsed;
 
-    if (state.playing) { state.t += dt * state.speeds[state.speedIdx]; if (state.t > 24) state.t -= 24; }
+    // modulo, not a single subtraction: a paused tab can hand back a dt that
+    // advances t by more than 24 h, and `t - 24` would then leave t out of range
+    if (state.playing) { state.t += dt * state.speeds[state.speedIdx]; if (state.t > 24) state.t -= 24 * Math.floor(state.t / 24); }
     U.uSelected.value = state.t;
 
     let sum = 0;
