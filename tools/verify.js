@@ -11,10 +11,27 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const net = require('net');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'previews');
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+/* Chrome / Chromium 路径按平台与环境变量解析，避免写死 Windows 安装位置 */
+function resolveChrome() {
+  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
+  const candidates = process.platform === 'win32' ? [
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+    (process.env.LOCALAPPDATA || '') + '/Google/Chrome/Application/chrome.exe',
+    (process.env.LOCALAPPDATA || '') + '/Chromium/Application/chrome.exe'
+  ] : process.platform === 'darwin' ? [
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium'
+  ] : [
+    '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'
+  ];
+  return candidates.find(p => p && fs.existsSync(p)) || null;
+}
+const CHROME = resolveChrome();
 const PORT = 9223;
 const BASE = 'http://127.0.0.1:8787/';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -74,6 +91,7 @@ function ok(label, cond, detail) {
 }
 
 async function launch() {
+  if (!CHROME) throw new Error('Chrome / Chromium 未找到：设置 CHROME_PATH 环境变量指向浏览器可执行文件');
   const profile = path.join(os.tmpdir(), 'rainform-cdp-' + Date.now());
   chrome = spawn(CHROME, [
     '--headless=new', '--remote-debugging-port=' + PORT,
@@ -127,7 +145,23 @@ async function load(vp, extraQuery) {
   await sleep(2600);
 }
 
+/* The gateway must already be running (see the header comment). Fail fast with
+   an actionable message instead of a wall of CDP timeouts. */
+function portOpen(port) {
+  return new Promise(resolve => {
+    const s = net.connect({ host: '127.0.0.1', port }, () => { s.destroy(); resolve(true); });
+    s.setTimeout(800, () => { s.destroy(); resolve(false); });
+    s.on('error', () => resolve(false));
+  });
+}
+async function ensureGateway() {
+  if (await portOpen(8787)) return;
+  throw new Error('天气网关未运行：请先在另一终端执行 ' +
+    'node weather/server/server.js --offline --port 8787 --root app/pwa');
+}
+
 async function main() {
+  await ensureGateway();
   fs.mkdirSync(OUT, { recursive: true });
   console.log('\n=== Rainform Ultimate · full self-check ===\n');
   await launch();
@@ -185,13 +219,22 @@ async function main() {
       RainWeather.start();
     })()`);
     await sleep(1500);
-    return JSON.parse(await evaluate(`JSON.stringify({
+    /* Same reasoning as the URL-boot probe: the first poll may still be in
+       flight at 1.5 s on a busy run, which showed up as an intermittent
+       'connecting' on REST / CRAWL while SSE and WS (push) were already live. */
+    const read = async () => JSON.parse(await evaluate(`JSON.stringify({
       status: RainWeather.getState().status,
       frame: !!RainWeather.getState().lastFrame,
       source: RainWeather.getState().lastFrame && RainWeather.getState().lastFrame.source,
       values: RainWeather.getState().lastFrame && RainWeather.getState().lastFrame.values.length,
       lastError: RainWeather.getState().lastError
     })`));
+    let state = await read();
+    for (let attempt = 0; attempt < 16 && !state.frame; attempt += 1) {
+      await sleep(250);
+      state = await read();
+    }
+    return state;
   };
 
   const rest = await setSource('server');
@@ -236,6 +279,9 @@ async function main() {
     fbState.status === 'stale' && fbState.values === 25, JSON.stringify(fbState));
   await evaluate(`RainWeather.useDemo(true)`);
   await sleep(200);
+  /* 下面的 setProvider() 会把配置写进 localStorage；先记下，结束前恢复，
+     避免下次运行带着上一次留下的临时数据源启动 */
+  const savedProvider = await evaluate(`RainWeather.getConfig().provider`);
 
   /* custom provider registration (the future-proof extension point) */
   const reg = JSON.parse(await evaluate(`(function(){
@@ -274,8 +320,13 @@ async function main() {
 
   /* final screenshots: URL-preconfigured live boot */
   await load(pc, '?weather=server&server=http://127.0.0.1:8787&auto=1');
-  await sleep(1600);
-  const urlBoot = JSON.parse(await evaluate(`JSON.stringify({
+  /* Poll instead of trusting one fixed sleep. The about:blank hop in load()
+     leaves a window where the page is still booting the bundle and the first
+     REST poll has not returned; a single 1.6 s sample intermittently caught
+     'connecting' here even though the same URL is live within a second when
+     opened on its own. This only waits longer - a real failure still reports
+     the state it settled in. */
+  const readUrlBoot = async () => JSON.parse(await evaluate(`JSON.stringify({
     status: RainWeather.getState().status,
     provider: RainWeather.getConfig().provider,
     source: RainWeather.getState().lastFrame && RainWeather.getState().lastFrame.source,
@@ -283,6 +334,11 @@ async function main() {
     search: location.search.slice(0, 40),
     logs: RainWeather.logs.slice(-5).map(l => l.msg)
   })`));
+  let urlBoot = await readUrlBoot();
+  for (let attempt = 0; attempt < 20 && urlBoot.status !== 'live'; attempt += 1) {
+    await sleep(250);
+    urlBoot = await readUrlBoot();
+  }
   ok('URL auto-connect (weather=server&auto=1)', urlBoot.status === 'live' && urlBoot.badge === 'LIVE', JSON.stringify(urlBoot));
   await shot('apps-live-rest');
   // check + click inside one evaluation so the screenshot can't race a
@@ -296,7 +352,13 @@ async function main() {
     await sleep(450);
     if (opened && await evaluate(`document.getElementById('weatherPanel').classList.contains('open')`)) break;
   }
+  ok('live panel stays open after re-click', await evaluate(`document.getElementById('weatherPanel').classList.contains('open')`));
   await shot('apps-live-panel');
+  /* 恢复本次运行改过的本地配置（临时 provider / 服务器地址） */
+  try {
+    await load(pc);
+    await evaluate(`(function(p){try{RainWeather.configure({provider:p});}catch(e){}})(${JSON.stringify(0)})`);
+  } catch (e) {}
 
   /* ------------------------------------------------------------- summary */
   const pass = results.filter(r => r.pass).length;

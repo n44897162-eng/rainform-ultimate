@@ -49,8 +49,12 @@ self.addEventListener('fetch', event => {
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req).then(res => {
-        const copy = res.clone();
-        caches.open(CACHE).then(c => c.put('./index.html', copy)).catch(() => {});
+        // Only a genuine 200 document may replace the cached shell: caching a
+        // 404 / 5xx error page would poison the offline fallback for everyone.
+        if (res.ok && res.status === 200) {
+          const copy = res.clone();
+          caches.open(CACHE).then(c => c.put('./index.html', copy)).catch(() => {});
+        }
         return res;
       }).catch(async () => (await caches.match('./index.html')) ||
         (await caches.match('./offline.html')) ||

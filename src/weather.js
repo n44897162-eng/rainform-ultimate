@@ -405,7 +405,9 @@
       }
       if (!isNum(mmh)) mmh = parseFloat(mmh);
       if (!isNum(mmh)) mmh = 0;
-      if (time == null && timeArr && timeArr[i] != null) time = timeArr[i];
+      /* valuePath 常指向 [{time, value}] 这类对象数组；此时外层 timeArr 是
+         第二个字段（时间列），不能拿它覆盖每一项自己的时间戳 */
+      if (time == null && timeArr && !(item && typeof item === 'object') && timeArr[i] != null) time = timeArr[i];
       if (temp == null && tempArr && tempArr[i] != null) temp = +tempArr[i];
       if (humidity == null && humArr && humArr[i] != null) humidity = +humArr[i];
       if (code == null && codeArr && codeArr[i] != null) code = codeArr[i];
@@ -980,9 +982,11 @@
       }
       const wasRunning = runtime.running;
       const prevProvider = cfg.provider;
+      const persist = patch.persist !== false;   // URL 启动参数传 persist:false
+      delete patch.persist;
       Object.assign(cfg, patch);
       if (patch.mapping) cfg.mapping = Object.assign({}, DEFAULTS.mapping, cfg.mapping, patch.mapping);
-      saveCfg();
+      if (persist) saveCfg();
       emit('config', cfg);
       render();
       if (wasRunning && (patch.provider && patch.provider !== prevProvider || patch.intervalMs)) start();
@@ -1474,6 +1478,9 @@
     if (q.has('weather')) patch.provider = q.get('weather');
     if (q.has('auto')) patch.autoStart = q.get('auto') === '1';
     if (Object.keys(patch).length) {
+      /* URL 参数只影响本次会话，不写回 localStorage：否则手工加过 ?weather=xx
+         的书签会把 xx 永久设成默认源，之后打开不带参数的页面也沿用旧选择 */
+      patch.persist = false;
       try { API.configure(patch); }
       catch (e) { log('URL configure failed: ' + e.message, 'error'); }
     }

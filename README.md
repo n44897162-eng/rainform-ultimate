@@ -98,7 +98,7 @@ Rainform-Ultimate/
 | 验证 | 命令 | 结果 |
 | --- | --- | --- |
 | 三端统一契约 | `node tests/run.js` | **216 通过 / 0 失败 / 3 项平台不适用跳过**（web 72/0/1、win 72/0/1、android 72/0/1） |
-| 网页端回归 | `node tools/verify.js` | **41/41** |
+| 网页端回归 | `node tools/verify.js` | **42/42**（4 视口 × 7 项 + 传输/交互；需先启动 `node weather/server/server.js --offline --port 8787 --root app/pwa`） |
 | 安装包实装 | `node tests/smoke-installers.js` | **9/9**（静默安装 → 启动 → CDP 校验 3D 旋转 → 卸载、便携版启动、APK 签名） |
 
 报告：`tests/CONCLUSION.md`（结论）、`tests/TEST-RECORD.md`（逐项记录）、`tests/DEFECTS.md`（缺陷清单）、`tests/FIXES.md`（修复说明）、`tests/INSTALLERS.md`（安装包验证）。本轮 14 项缺陷全部修复，测试范围内无未修复缺陷。

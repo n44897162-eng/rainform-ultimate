@@ -1,0 +1,53 @@
+# Offline checks only: no browser, no services, no npm install.
+#
+# The committed Rainform-Ultimate-standalone.html is the artefact users actually
+# download, and it is generated from index.html + src/. Rebuilding it in CI and
+# diffing against the committed copy catches the two ways that goes wrong:
+# someone edits the bundle by hand, or edits a source file and forgets to
+# rebuild. build-standalone.js also fails if a substitution stops matching or if
+# any external reference survives in the output.
+#
+# The full browser suite (tests/run.js, tools/verify.js) needs Playwright, a
+# Chrome build, built Windows/Android artefacts and a running weather gateway;
+# that stays a local/manual check as documented in README.
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    name: Bundle + syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Syntax check every JS file
+        run: |
+          files=$(find . -name '*.js' \
+            -not -path './node_modules/*' -not -path './tests/node_modules/*' \
+            -not -path './app/desktop/node_modules/*' -not -path './archive/*')
+          for f in $files; do
+            node --check "$f"
+          done
+
+      - name: Rebuild the standalone bundle
+        run: node build-standalone.js
+
+      - name: Bundle must match what is committed
+        run: |
+          if ! git diff --quiet -- Rainform-Ultimate-standalone.html; then
+            echo '::error::Rainform-Ultimate-standalone.html is stale; run "node build-standalone.js" and commit the result'
+            git diff --stat -- Rainform-Ultimate-standalone.html
+            exit 1
+          fi
