@@ -219,13 +219,22 @@ async function main() {
       RainWeather.start();
     })()`);
     await sleep(1500);
-    return JSON.parse(await evaluate(`JSON.stringify({
+    /* Same reasoning as the URL-boot probe: the first poll may still be in
+       flight at 1.5 s on a busy run, which showed up as an intermittent
+       'connecting' on REST / CRAWL while SSE and WS (push) were already live. */
+    const read = async () => JSON.parse(await evaluate(`JSON.stringify({
       status: RainWeather.getState().status,
       frame: !!RainWeather.getState().lastFrame,
       source: RainWeather.getState().lastFrame && RainWeather.getState().lastFrame.source,
       values: RainWeather.getState().lastFrame && RainWeather.getState().lastFrame.values.length,
       lastError: RainWeather.getState().lastError
     })`));
+    let state = await read();
+    for (let attempt = 0; attempt < 16 && !state.frame; attempt += 1) {
+      await sleep(250);
+      state = await read();
+    }
+    return state;
   };
 
   const rest = await setSource('server');
@@ -311,8 +320,13 @@ async function main() {
 
   /* final screenshots: URL-preconfigured live boot */
   await load(pc, '?weather=server&server=http://127.0.0.1:8787&auto=1');
-  await sleep(1600);
-  const urlBoot = JSON.parse(await evaluate(`JSON.stringify({
+  /* Poll instead of trusting one fixed sleep. The about:blank hop in load()
+     leaves a window where the page is still booting the bundle and the first
+     REST poll has not returned; a single 1.6 s sample intermittently caught
+     'connecting' here even though the same URL is live within a second when
+     opened on its own. This only waits longer - a real failure still reports
+     the state it settled in. */
+  const readUrlBoot = async () => JSON.parse(await evaluate(`JSON.stringify({
     status: RainWeather.getState().status,
     provider: RainWeather.getConfig().provider,
     source: RainWeather.getState().lastFrame && RainWeather.getState().lastFrame.source,
@@ -320,6 +334,11 @@ async function main() {
     search: location.search.slice(0, 40),
     logs: RainWeather.logs.slice(-5).map(l => l.msg)
   })`));
+  let urlBoot = await readUrlBoot();
+  for (let attempt = 0; attempt < 20 && urlBoot.status !== 'live'; attempt += 1) {
+    await sleep(250);
+    urlBoot = await readUrlBoot();
+  }
   ok('URL auto-connect (weather=server&auto=1)', urlBoot.status === 'live' && urlBoot.badge === 'LIVE', JSON.stringify(urlBoot));
   await shot('apps-live-rest');
   // check + click inside one evaluation so the screenshot can't race a
