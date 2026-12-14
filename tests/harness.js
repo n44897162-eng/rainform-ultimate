@@ -9,11 +9,15 @@ const path = require('path');
 const L = require('./lib');
 
 const ROOT = L.ROOT;
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+/* Defaults keep the author's Windows setup working; each can be overridden so
+   the three-platform suite is not pinned to one machine. */
+const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const ANDROID_HOME = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || 'F:/Android/Sdk';
+const EXE = process.platform === 'win32' ? '.exe' : '';
 const BASE = 'http://127.0.0.1:8787/';
 const GATEWAY = 'http://127.0.0.1:8787';
-const ADB = 'F:/Android/Sdk/platform-tools/adb.exe';
-const EMULATOR = 'F:/Android/Sdk/emulator/emulator.exe';
+const ADB = process.env.ADB || path.join(ANDROID_HOME, 'platform-tools', 'adb' + EXE);
+const EMULATOR = process.env.EMULATOR || path.join(ANDROID_HOME, 'emulator', 'emulator' + EXE);
 const APK = path.join(ROOT, 'dist', 'Rainform-Ultimate-v1.1.0.apk');
 const PORTABLE = path.join(ROOT, 'dist', 'Rainform-Ultimate-Portable-1.1.0.exe');
 const SETUP = path.join(ROOT, 'dist', 'Rainform-Ultimate-Setup-1.1.0.exe');

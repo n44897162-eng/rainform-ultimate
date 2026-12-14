@@ -15,6 +15,12 @@ const crypto = require('crypto');
 
 const ROOT = L.ROOT;
 const DIST = path.join(ROOT, 'dist');
+/* Same idea as harness.js: default to the author's Windows toolchain, allow
+   the usual environment variables to point somewhere else. */
+const ANDROID_SDK = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || 'F:/Android/Sdk';
+const JAVA_BIN = process.env.JAVA_HOME
+  ? path.join(process.env.JAVA_HOME, 'bin', 'java.exe')
+  : 'C:/Program Files/Java/jdk-22/bin/java.exe';
 const SETUP = path.join(DIST, 'Rainform-Ultimate-Setup-1.1.0.exe');
 const PORTABLE = path.join(DIST, 'Rainform-Ultimate-Portable-1.1.0.exe');
 const WEBZIP = path.join(DIST, 'Rainform-Web-1.1.0.zip');
@@ -113,9 +119,9 @@ async function main() {
 
   /* ---------- Android static ---------- */
   if (fs.existsSync(APK)) {
-    const v = trySh('C:/Program Files/Java/jdk-22/bin/java.exe',
-      ['-jar', 'F:/Android/Sdk/build-tools/34.0.0/lib/apksigner.jar', 'verify', '--verbose', APK]);
-    const bad = trySh('F:/Android/Sdk/build-tools/34.0.0/aapt.exe', ['dump', 'badging', APK]);
+    const v = trySh(JAVA_BIN,
+      ['-jar', ANDROID_SDK + '/build-tools/34.0.0/lib/apksigner.jar', 'verify', '--verbose', APK]);
+    const bad = trySh(ANDROID_SDK + '/build-tools/34.0.0/aapt.exe', ['dump', 'badging', APK]);
     push('Android APK v1/v2/v3 签名有效', /v1 scheme \(JAR signing\): true/.test(v) && /v2 scheme \(APK Signature Scheme v2\): true/.test(v) && /v3 scheme \(APK Signature Scheme v3\): true/.test(v), v.split('\n').slice(0, 4).join(' | '), 'Critical');
     push('Android APK 启动 Activity 与 SDK 范围', /launchable-activity/.test(bad) && /sdkVersion:'23'/.test(bad) && /targetSdkVersion:'34'/.test(bad), (bad.match(/package:.*|sdkVersion:.*|targetSdkVersion:.*|launchable-activity:.*/) || []).join(' | '), 'Critical');
   } else push('Android APK 存在', false, 'missing ' + APK, 'Critical');
